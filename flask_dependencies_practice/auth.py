@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 
 import jwt
 from email_validator import EmailNotValidError, validate_email
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
+from jwt import ExpiredSignatureError, InvalidTokenError
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -182,3 +184,61 @@ def login():
     token = jwt.encode(payload, secret, algorithm="HS256")
 
     return jsonify(access_token=token), 200
+
+
+def jwt_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        authorization = request.headers.get("Authorization", "")
+
+        if not authorization.startswith("Bearer "):
+            return jsonify(error="Invalid credentials"), 401
+
+        token = authorization[len("Bearer ") :].strip()
+
+        if not token:
+            return jsonify(error="Invalid credentials"), 401
+
+        secret = current_app.config["JWT_SECRET"]
+
+        try:
+            payload = jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                options={"require": ["exp", "sub"]},
+            )
+        except ExpiredSignatureError:
+            return jsonify(error="Invalid credentials"), 401
+        except InvalidTokenError:
+            return jsonify(error="Invalid credentials"), 401
+
+        sub = payload.get("sub")
+
+        if not isinstance(sub, str):
+            return jsonify(error="Invalid credentials"), 401
+
+        try:
+            user_id = int(sub)
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid credentials"), 401
+
+        g.current_user_id = user_id
+
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+@auth_bp.get("/me")
+@jwt_required
+def me():
+    current_user_id = g.get("current_user_id")
+
+    if current_user_id is None:
+        return jsonify(error="Current user ID has not been set"), 500
+
+    return jsonify(
+        message="You are authenticated",
+        user_id=current_user_id,
+    ), 200
