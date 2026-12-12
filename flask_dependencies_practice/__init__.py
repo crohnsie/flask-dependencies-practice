@@ -19,8 +19,10 @@ def create_app(config_name):
 
     from . import models
 
+    from .auth import auth_bp
     from .main import main_bp
 
     app.register_blueprint(main_bp)
+    app.register_blueprint(auth_bp)
 
     return app
