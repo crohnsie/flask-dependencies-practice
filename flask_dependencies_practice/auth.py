@@ -1,10 +1,11 @@
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 
+import jwt
 from email_validator import EmailNotValidError, validate_email
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from .extensions import db
 from .models import User
@@ -119,3 +120,65 @@ def register():
         email=user.email,
         created_at=created_at.isoformat(),
     ), 201
+
+
+@auth_bp.post("/login")
+def login():
+    if not request.is_json:
+        return bad_request("Content-Type must be application/json")
+
+    try:
+        data = request.get_json()
+    except BadRequest:
+        return bad_request("Request body must contain valid JSON")
+
+    if not isinstance(data, dict):
+        return bad_request("JSON body must be an object")
+
+    unknown_fields = sorted(set(data) - {"email", "password"})
+
+    if unknown_fields:
+        return bad_request(f"Unknown field: {unknown_fields[0]}")
+
+    for field in ("email", "password"):
+        if field not in data:
+            return bad_request(f"{field.capitalize()} is required")
+
+        if not isinstance(data[field], str):
+            return bad_request(f"{field.capitalize()} must be a string")
+
+    try:
+        email = normalize_and_validate_email(data["email"])
+    except ValueError:
+        return jsonify(error="Invalid credentials"), 401
+
+    user = db.session.execute(
+        db.select(User).where(User.email == email)
+    ).scalar_one_or_none()
+
+    if user is None:
+        return jsonify(error="Invalid credentials"), 401
+
+    if not check_password_hash(user.password_hash, data["password"]):
+        return jsonify(error="Invalid credentials"), 401
+
+    secret = current_app.config["JWT_SECRET"]
+    lifetime = current_app.config["JWT_ACCESS_TOKEN_TTL_SECONDS"]
+
+    if not isinstance(secret, str) or not secret.strip():
+        raise RuntimeError("JWT_SECRET must be configured")
+
+    if type(lifetime) is not int or lifetime <= 0:
+        raise RuntimeError(
+            "JWT_ACCESS_TOKEN_TTL_SECONDS must be a positive integer"
+        )
+
+    payload = {
+        "sub": str(user.id),
+        "role": "user",
+        "exp": datetime.now(timezone.utc) + timedelta(seconds=lifetime),
+    }
+
+    token = jwt.encode(payload, secret, algorithm="HS256")
+
+    return jsonify(access_token=token), 200
