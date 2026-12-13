@@ -26,6 +26,8 @@ class User(db.Model):
         default=lambda: datetime.now(timezone.utc),
     )
 
+    goals = db.relationship("Goal", back_populates="user")
+
 
 class Goal(db.Model):
     __tablename__ = "goals"
@@ -65,3 +67,5 @@ class Goal(db.Model):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
+
+    user = db.relationship("User", back_populates="goals")

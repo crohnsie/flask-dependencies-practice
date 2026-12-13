@@ -1,0 +1,126 @@
+from datetime import timezone
+
+from flask import Blueprint, g, jsonify, request
+from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import BadRequest
+
+from .auth import bad_request, jwt_required
+from .extensions import db
+from .models import Goal, User
+
+
+goals_bp = Blueprint("goals", __name__)
+
+
+def goal_to_dict(goal):
+    created_at = goal.created_at
+    updated_at = goal.updated_at
+
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=timezone.utc)
+
+    return {
+        "id": goal.id,
+        "user_id": goal.user_id,
+        "title": goal.title,
+        "description": goal.description,
+        "game_name": goal.game_name,
+        "is_completed": goal.is_completed,
+        "created_at": created_at.isoformat(),
+        "updated_at": updated_at.isoformat(),
+    }
+
+
+@goals_bp.post("/goals")
+@jwt_required
+def create_goal():
+    user = db.session.get(User, g.current_user_id)
+
+    if user is None:
+        return jsonify(error="Invalid credentials"), 401
+
+    if not request.is_json:
+        return bad_request("Content-Type must be application/json")
+
+    try:
+        data = request.get_json()
+    except BadRequest:
+        return bad_request("Request body must contain valid JSON")
+
+    if not isinstance(data, dict):
+        return bad_request("JSON body must be an object")
+
+    allowed_fields = {
+        "title",
+        "game_name",
+        "description",
+        "is_completed",
+    }
+    unknown_fields = sorted(set(data) - allowed_fields)
+
+    if unknown_fields:
+        return bad_request(f"Unknown field: {unknown_fields[0]}")
+
+    cleaned_strings = {}
+
+    for field, max_length in (("title", 200), ("game_name", 100)):
+        if field not in data:
+            return bad_request(f"{field} is required")
+
+        if not isinstance(data[field], str):
+            return bad_request(f"{field} must be a string")
+
+        value = data[field].strip()
+
+        if not value:
+            return bad_request(f"{field} must not be empty")
+
+        if len(value) > max_length:
+            return bad_request(
+                f"{field} must be no more than {max_length} characters"
+            )
+
+        cleaned_strings[field] = value
+
+    description = data.get("description")
+
+    if description is not None and not isinstance(description, str):
+        return bad_request("description must be a string or null")
+
+    if "is_completed" in data and not isinstance(data["is_completed"], bool):
+        return bad_request("is_completed must be a boolean")
+
+    goal = Goal(
+        user_id=g.current_user_id,
+        title=cleaned_strings["title"],
+        game_name=cleaned_strings["game_name"],
+        description=description,
+    )
+
+    if "is_completed" in data:
+        goal.is_completed = data["is_completed"]
+
+    db.session.add(goal)
+
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return jsonify(goal_to_dict(goal)), 201
+
+
+@goals_bp.get("/goals")
+@jwt_required
+def list_goals():
+    goals = db.session.execute(
+        db.select(Goal)
+        .where(Goal.user_id == g.current_user_id)
+        .order_by(Goal.id)
+    ).scalars().all()
+
+    return jsonify([goal_to_dict(goal) for goal in goals]), 200
