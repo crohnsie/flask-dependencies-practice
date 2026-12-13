@@ -177,7 +177,7 @@ def login():
 
     payload = {
         "sub": str(user.id),
-        "role": "user",
+        "role": user.role,
         "exp": datetime.now(timezone.utc) + timedelta(seconds=lifetime),
     }
 
@@ -209,7 +209,7 @@ def jwt_required(view):
                 options={"require": ["exp", "sub"]},
             )
         except ExpiredSignatureError:
-            return jsonify(error="Invalid credentials"), 401
+            return jsonify(error="Token has expired"), 401
         except InvalidTokenError:
             return jsonify(error="Invalid credentials"), 401
 
@@ -242,3 +242,107 @@ def me():
         message="You are authenticated",
         user_id=current_user_id,
     ), 200
+
+
+@auth_bp.get("/profile")
+@jwt_required
+def profile():
+    user = db.session.execute(
+        db.select(User).where(User.id == g.current_user_id)
+    ).scalar_one_or_none()
+
+    if user is None:
+        return jsonify(error="User not found"), 404
+
+    created_at = user.created_at
+
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+
+    return jsonify(
+        id=user.id,
+        email=user.email,
+        created_at=created_at.isoformat(),
+        name=user.name,
+        bio=user.bio,
+    ), 200
+
+
+@auth_bp.patch("/profile")
+@jwt_required
+def update_profile():
+    user = db.session.execute(
+        db.select(User).where(User.id == g.current_user_id)
+    ).scalar_one_or_none()
+
+    if user is None:
+        return jsonify(error="User not found"), 404
+
+    if not request.is_json:
+        return bad_request("Content-Type must be application/json")
+
+    try:
+        data = request.get_json()
+    except BadRequest:
+        return bad_request("Request body must contain valid JSON")
+
+    if not isinstance(data, dict):
+        return bad_request("JSON body must be an object")
+
+    allowed_fields = {"name", "bio"}
+    unknown_fields = sorted(set(data) - allowed_fields)
+
+    if unknown_fields:
+        return bad_request(f"Unknown field: {unknown_fields[0]}")
+
+    if not data:
+        return bad_request("Provide at least one of: name, bio")
+
+    for field in ("name", "bio"):
+        if field in data:
+            value = data[field]
+
+            if value is not None and not isinstance(value, str):
+                return bad_request(
+                    f"{field.capitalize()} must be a string or null"
+                )
+
+    if isinstance(data.get("name"), str) and len(data["name"]) > 100:
+        return bad_request("Name must be no more than 100 characters")
+
+    if "name" in data:
+        user.name = data["name"]
+
+    if "bio" in data:
+        user.bio = data["bio"]
+
+    db.session.commit()
+
+    created_at = user.created_at
+
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+
+    return jsonify(
+        id=user.id,
+        email=user.email,
+        created_at=created_at.isoformat(),
+        name=user.name,
+        bio=user.bio,
+    ), 200
+
+
+@auth_bp.get("/admin-test")
+@jwt_required
+def admin_test():
+    user = db.session.execute(
+        db.select(User).where(User.id == g.current_user_id)
+    ).scalar_one_or_none()
+
+    if user is None:
+        return jsonify(error="unauthorized"), 401
+
+    if user.role != "admin":
+        return jsonify(error="forbidden"), 403
+
+    return jsonify(status="ok", role=user.role), 200
