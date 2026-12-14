@@ -124,3 +124,110 @@ def list_goals():
     ).scalars().all()
 
     return jsonify([goal_to_dict(goal) for goal in goals]), 200
+
+
+@goals_bp.get("/goals/<int:goal_id>")
+@jwt_required
+def get_goal(goal_id):
+    goal = db.session.get(Goal, goal_id)
+
+    if goal is None:
+        return jsonify(error="Goal not found"), 404
+
+    return jsonify(goal_to_dict(goal)), 200
+
+
+@goals_bp.patch("/goals/<int:goal_id>")
+@jwt_required
+def update_goal(goal_id):
+    goal = db.session.get(Goal, goal_id)
+
+    if goal is None:
+        return jsonify(error="Goal not found"), 404
+
+    if not request.is_json:
+        return bad_request("Content-Type must be application/json")
+
+    try:
+        data = request.get_json()
+    except BadRequest:
+        return bad_request("Request body must contain valid JSON")
+
+    if not isinstance(data, dict):
+        return bad_request("JSON body must be an object")
+
+    allowed_fields = {
+        "title",
+        "description",
+        "game_name",
+        "is_completed",
+    }
+    unknown_fields = sorted(set(data) - allowed_fields)
+
+    if unknown_fields:
+        return bad_request(f"Unknown field: {unknown_fields[0]}")
+
+    if not data:
+        return bad_request("Provide at least one field to update")
+
+    updates = {}
+
+    for field, max_length in (("title", 200), ("game_name", 100)):
+        if field in data:
+            if not isinstance(data[field], str):
+                return bad_request(f"{field} must be a string")
+
+            value = data[field].strip()
+
+            if not value:
+                return bad_request(f"{field} must not be empty")
+
+            if len(value) > max_length:
+                return bad_request(
+                    f"{field} must be no more than {max_length} characters"
+                )
+
+            updates[field] = value
+
+    if "description" in data:
+        description = data["description"]
+
+        if description is not None and not isinstance(description, str):
+            return bad_request("description must be a string or null")
+
+        updates["description"] = description
+
+    if "is_completed" in data:
+        if not isinstance(data["is_completed"], bool):
+            return bad_request("is_completed must be a boolean")
+
+        updates["is_completed"] = data["is_completed"]
+
+    for field, value in updates.items():
+        setattr(goal, field, value)
+
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return jsonify(goal_to_dict(goal)), 200
+
+
+@goals_bp.delete("/goals/<int:goal_id>")
+@jwt_required
+def delete_goal(goal_id):
+    goal = db.session.get(Goal, goal_id)
+
+    if goal is None:
+        return jsonify(error="Goal not found"), 404
+
+    try:
+        db.session.delete(goal)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return "", 204
