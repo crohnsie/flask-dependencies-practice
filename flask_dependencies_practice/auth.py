@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from .errors import bad_request
 from .extensions import db
 from .models import User
 
@@ -36,10 +37,6 @@ def normalize_and_validate_email(value):
         raise ValueError("Email must be no more than 255 characters")
 
     return email
-
-
-def bad_request(message):
-    return jsonify(code="bad_request", message=message), 400
 
 
 def email_conflict():

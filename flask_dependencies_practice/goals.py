@@ -4,7 +4,8 @@ from flask import Blueprint, abort, g, jsonify, make_response, request
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import BadRequest
 
-from .auth import bad_request, jwt_required
+from .auth import jwt_required
+from .errors import bad_request
 from .extensions import db
 from .models import Goal, User
 
