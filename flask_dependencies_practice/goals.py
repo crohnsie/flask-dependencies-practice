@@ -1,6 +1,6 @@
 from datetime import timezone
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, abort, g, jsonify, make_response, request
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import BadRequest
 
@@ -32,6 +32,15 @@ def goal_to_dict(goal):
         "created_at": created_at.isoformat(),
         "updated_at": updated_at.isoformat(),
     }
+
+
+def get_owned_goal_or_404(goal_id):
+    goal = db.session.get(Goal, goal_id)
+
+    if goal is None or goal.user_id != g.current_user_id:
+        abort(make_response(jsonify(error="Goal not found"), 404))
+
+    return goal
 
 
 @goals_bp.post("/goals")
@@ -129,10 +138,7 @@ def list_goals():
 @goals_bp.get("/goals/<int:goal_id>")
 @jwt_required
 def get_goal(goal_id):
-    goal = db.session.get(Goal, goal_id)
-
-    if goal is None:
-        return jsonify(error="Goal not found"), 404
+    goal = get_owned_goal_or_404(goal_id)
 
     return jsonify(goal_to_dict(goal)), 200
 
@@ -140,10 +146,7 @@ def get_goal(goal_id):
 @goals_bp.patch("/goals/<int:goal_id>")
 @jwt_required
 def update_goal(goal_id):
-    goal = db.session.get(Goal, goal_id)
-
-    if goal is None:
-        return jsonify(error="Goal not found"), 404
+    goal = get_owned_goal_or_404(goal_id)
 
     if not request.is_json:
         return bad_request("Content-Type must be application/json")
@@ -218,10 +221,7 @@ def update_goal(goal_id):
 @goals_bp.delete("/goals/<int:goal_id>")
 @jwt_required
 def delete_goal(goal_id):
-    goal = db.session.get(Goal, goal_id)
-
-    if goal is None:
-        return jsonify(error="Goal not found"), 404
+    goal = get_owned_goal_or_404(goal_id)
 
     try:
         db.session.delete(goal)
