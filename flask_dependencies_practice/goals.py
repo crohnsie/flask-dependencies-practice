@@ -134,13 +134,45 @@ def create_goal():
 @goals_bp.get("/goals")
 @jwt_required
 def list_goals():
-    goals = db.session.execute(
+    try:
+        page = int(request.args.get("page", "1"))
+    except (TypeError, ValueError):
+        return bad_request("page must be a positive integer")
+
+    if page < 1:
+        return bad_request("page must be a positive integer")
+
+    try:
+        per_page = int(request.args.get("per_page", "10"))
+    except (TypeError, ValueError):
+        return bad_request("per_page must be a positive integer")
+
+    if per_page < 1:
+        return bad_request("per_page must be a positive integer")
+
+    per_page = min(per_page, 50)
+
+    statement = (
         db.select(Goal)
         .where(Goal.user_id == g.current_user_id)
-        .order_by(Goal.id)
-    ).scalars().all()
+        .order_by(Goal.id.asc())
+    )
 
-    return jsonify([goal_to_dict(goal) for goal in goals]), 200
+    pagination = db.paginate(
+        statement,
+        page=page,
+        per_page=per_page,
+        max_per_page=50,
+        error_out=False,
+    )
+
+    return jsonify(
+        items=[goal_to_dict(goal) for goal in pagination.items],
+        page=pagination.page,
+        per_page=pagination.per_page,
+        total=pagination.total,
+        pages=pagination.pages,
+    ), 200
 
 
 @goals_bp.get("/goals/<int:goal_id>")
