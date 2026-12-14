@@ -38,7 +38,12 @@ def get_owned_goal_or_404(goal_id):
     goal = db.session.get(Goal, goal_id)
 
     if goal is None or goal.user_id != g.current_user_id:
-        abort(make_response(jsonify(error="Goal not found"), 404))
+        abort(
+            make_response(
+                jsonify(code="not_found", message="Goal not found"),
+                404,
+            )
+        )
 
     return goal
 

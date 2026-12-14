@@ -152,17 +152,26 @@ def login():
     try:
         email = normalize_and_validate_email(data["email"])
     except ValueError:
-        return jsonify(error="Invalid credentials"), 401
+        return jsonify(
+            code="unauthorized",
+            message="Invalid credentials",
+        ), 401
 
     user = db.session.execute(
         db.select(User).where(User.email == email)
     ).scalar_one_or_none()
 
     if user is None:
-        return jsonify(error="Invalid credentials"), 401
+        return jsonify(
+            code="unauthorized",
+            message="Invalid credentials",
+        ), 401
 
     if not check_password_hash(user.password_hash, data["password"]):
-        return jsonify(error="Invalid credentials"), 401
+        return jsonify(
+            code="unauthorized",
+            message="Invalid credentials",
+        ), 401
 
     secret = current_app.config["JWT_SECRET"]
     lifetime = current_app.config["JWT_ACCESS_TOKEN_TTL_SECONDS"]
@@ -192,12 +201,18 @@ def jwt_required(view):
         authorization = request.headers.get("Authorization", "")
 
         if not authorization.startswith("Bearer "):
-            return jsonify(error="Invalid credentials"), 401
+            return jsonify(
+                code="unauthorized",
+                message="Invalid credentials",
+            ), 401
 
         token = authorization[len("Bearer ") :].strip()
 
         if not token:
-            return jsonify(error="Invalid credentials"), 401
+            return jsonify(
+                code="unauthorized",
+                message="Invalid credentials",
+            ), 401
 
         secret = current_app.config["JWT_SECRET"]
 
@@ -209,19 +224,31 @@ def jwt_required(view):
                 options={"require": ["exp", "sub"]},
             )
         except ExpiredSignatureError:
-            return jsonify(error="Token has expired"), 401
+            return jsonify(
+                code="unauthorized",
+                message="Token has expired",
+            ), 401
         except InvalidTokenError:
-            return jsonify(error="Invalid credentials"), 401
+            return jsonify(
+                code="unauthorized",
+                message="Invalid credentials",
+            ), 401
 
         sub = payload.get("sub")
 
         if not isinstance(sub, str):
-            return jsonify(error="Invalid credentials"), 401
+            return jsonify(
+                code="unauthorized",
+                message="Invalid credentials",
+            ), 401
 
         try:
             user_id = int(sub)
         except (TypeError, ValueError):
-            return jsonify(error="Invalid credentials"), 401
+            return jsonify(
+                code="unauthorized",
+                message="Invalid credentials",
+            ), 401
 
         g.current_user_id = user_id
 
@@ -236,7 +263,10 @@ def me():
     current_user_id = g.get("current_user_id")
 
     if current_user_id is None:
-        return jsonify(error="Current user ID has not been set"), 500
+        return jsonify(
+            code="internal_server_error",
+            message="An unexpected error occurred",
+        ), 500
 
     return jsonify(
         message="You are authenticated",
@@ -252,7 +282,10 @@ def profile():
     ).scalar_one_or_none()
 
     if user is None:
-        return jsonify(error="User not found"), 404
+        return jsonify(
+            code="not_found",
+            message="User not found",
+        ), 404
 
     created_at = user.created_at
 
@@ -276,7 +309,10 @@ def update_profile():
     ).scalar_one_or_none()
 
     if user is None:
-        return jsonify(error="User not found"), 404
+        return jsonify(
+            code="not_found",
+            message="User not found",
+        ), 404
 
     if not request.is_json:
         return bad_request("Content-Type must be application/json")
@@ -340,9 +376,15 @@ def admin_test():
     ).scalar_one_or_none()
 
     if user is None:
-        return jsonify(error="unauthorized"), 401
+        return jsonify(
+            code="unauthorized",
+            message="Invalid credentials",
+        ), 401
 
     if user.role != "admin":
-        return jsonify(error="forbidden"), 403
+        return jsonify(
+            code="forbidden",
+            message="Access denied",
+        ), 403
 
     return jsonify(status="ok", role=user.role), 200
