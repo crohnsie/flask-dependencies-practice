@@ -54,7 +54,10 @@ def create_goal():
     user = db.session.get(User, g.current_user_id)
 
     if user is None:
-        return jsonify(error="Invalid credentials"), 401
+        return jsonify(
+            code="unauthorized",
+            message="Invalid credentials",
+        ), 401
 
     if not request.is_json:
         return bad_request("Content-Type must be application/json")
