@@ -1,0 +1,13 @@
+.git/
+.venv/
+.venv315/
+**/__pycache__/
+**/*.pyc
+.env
+.env.*
+.flaskenv
+instance/
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
