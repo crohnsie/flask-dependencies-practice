@@ -11,7 +11,9 @@ class Config:
     TESTING = False
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     JWT_SECRET = os.getenv("JWT_SECRET")
-
+    JWT_ACCESS_TOKEN_TTL_SECONDS = int(
+        os.getenv("JWT_ACCESS_TOKEN_TTL_SECONDS", "900")
+    )
 
 class DevelopmentConfig(Config):
     DEBUG = True
