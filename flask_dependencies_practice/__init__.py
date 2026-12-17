@@ -1,9 +1,14 @@
+import os
+
 from flask import Flask, jsonify
 
 from .config import config_by_name
 
 
-def create_app(config_name):
+def create_app(config_name=None):
+    if config_name is None:
+        config_name = os.getenv("APP_CONFIG", "development")
+
     if config_name not in config_by_name:
         raise ValueError(f"Unknown configuration: {config_name!r}")
 

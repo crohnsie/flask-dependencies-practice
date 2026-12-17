@@ -3,4 +3,4 @@ WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY . .
-CMD ["python", "-m", "flask", "--app", "flask_dependencies_practice:create_app('development')", "run", "--host=0.0.0.0", "--port=5000"]
+CMD ["sh", "-c", "exec gunicorn --bind \"0.0.0.0:${PORT:-8000}\" 'flask_dependencies_practice:create_app()'"]
